@@ -1567,7 +1567,7 @@ void Server::update(std::uint64_t nowMs) {
                                    std::to_string(listener_.port()) + " (TCP and UDP) forwarded by hand.";
 #ifdef __EMSCRIPTEN__
         // In a browser page there is no port to open: players join with the room code.
-        routerNotice_ = "Friends join with the room code or the invite link shown on the page.";
+        routerNotice_ = "Room code " + roomCode() + ": friends choose Join Network Game and type it.";
 #endif
         say(routerNotice_);
     }

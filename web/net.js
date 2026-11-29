@@ -19,6 +19,7 @@
     peer: null,           // our PeerJS peer
     peerReady: null,      // promise of it being open
     room: null,           // our room code while hosting
+    joined: null,         // the room code we joined last
     links: new Map(),     // virtual ip -> { conn, open, pending: [Uint8Array], peerId }
     ipOf: new Map(),      // peer id -> virtual ip
     nextIp: 1,
@@ -168,6 +169,7 @@
       const code = String(text || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
       if (code.length < 4 || code.length > 8) return 0;
       const hostId = kPrefix + code;
+      this.joined = code;
       const ip = this.virtualIp(hostId);
       if (this.links.has(ip)) return ip;
       this.links.set(ip, { conn: null, open: false, pending: [], peerId: hostId });
@@ -178,6 +180,8 @@
       }).catch(() => {});
       return ip;
     },
+
+    roomCode() { return this.room || this.joined || ''; },
 
     // --- what the page shows (web/shell.html fills these in) ------------------------
     ui: {

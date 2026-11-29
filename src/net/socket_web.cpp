@@ -43,7 +43,33 @@ EM_JS(unsigned, ab_net_join_room, (const char* code), {
     return Module.abNet ? (Module.abNet.join(UTF8ToString(code)) >>> 0) : 0;
 });
 
+// The room code this page hosts or joined, in a buffer of at least 16 bytes.
+EM_JS(void, ab_net_room_code, (char* out, int capacity), {
+    const code = Module.abNet ? Module.abNet.roomCode() : '';
+    stringToUTF8(code || '', out, capacity);
+});
+
+// The page makes the link (its own address + ?join=CODE) and copies it.
+EM_JS(void, ab_net_copy_invite, (const char* code, char* out, int capacity), {
+    const link = Module.abCopyInvite ? Module.abCopyInvite(UTF8ToString(code)) : '';
+    stringToUTF8(link || '', out, capacity);
+});
+
 namespace ab::net {
+
+std::string copyInviteLink() {
+    const std::string code = roomCode();
+    if (code.empty()) return {};
+    char buffer[512] = {};
+    ab_net_copy_invite(code.c_str(), buffer, static_cast<int>(sizeof buffer));
+    return buffer;
+}
+
+std::string roomCode() {
+    char buffer[16] = {};
+    ab_net_room_code(buffer, static_cast<int>(sizeof buffer));
+    return buffer;
+}
 
 namespace {
 

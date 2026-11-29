@@ -136,7 +136,7 @@ private:
     void edit(std::string* value, std::size_t maxLength, bool digitsOnly, bool pad);
     bool keyboardKey(unsigned key, bool pad);  // a key while the on-screen keyboard is shown; true: taken
     void finishKeyboard(bool submit);
-    enum class LobbyAction { Start, Ready, Team, Players, Chat, Leave };
+    enum class LobbyAction { Start, Ready, Team, Players, Chat, Leave, Invite };
     struct LobbyItem {
         LobbyAction action;
         int local;  // Team: which of this computer's players

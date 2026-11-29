@@ -45,6 +45,12 @@ inline constexpr std::uint32_t kBroadcast = 0xFFFFFFFFu;
 std::optional<Address> resolve(const std::string& host, std::uint16_t port);
 // "host", "host:port", an IPv6 literal, or "[IPv6 literal]:port".
 std::optional<Address> resolveHostPort(const std::string& text, std::uint16_t defaultPort);
+#ifdef __EMSCRIPTEN__
+// The browser build: the room code of the game this page hosts or joined ("" if none yet).
+std::string roomCode();
+// Puts the invite link of that room on the clipboard; its text, or "" without a room.
+std::string copyInviteLink();
+#endif
 
 // Two blocking helpers for the conversation with a home router (upnp.hpp); not used by
 // the game protocol. Both give up after timeoutMs.
