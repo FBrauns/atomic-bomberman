@@ -25,6 +25,16 @@ constexpr int kTournamentRows = 5;  // the file, open, play my match, trust the 
 constexpr int kHostRows = 7;     // name, server name, port, password, announce online, start, back
 constexpr int kHostOnlineRow = 4;
 constexpr int kHostStartRow = 5;
+
+// The rows of the join and host screens that are offered. In a browser page there is no
+// port to choose, no local network to search and no online service: a game is a room code.
+bool entryRowShown([[maybe_unused]] bool join, [[maybe_unused]] int row) {
+#ifdef __EMSCRIPTEN__
+    if (join) return row <= 3 || row >= kJoinFields;
+    return row != 2 && row != kHostOnlineRow;
+#endif
+    return true;
+}
 constexpr int kBrowseShown = 12; // games on the list at a time
 const char* const kOnlineChoice[3] = {"No", "Listed for everybody", "By its code only"};
 constexpr int kLobbySettings = 14;             // the fourteen settings...
@@ -340,6 +350,10 @@ std::vector<NetUi::LobbyItem> NetUi::lobbyItems() const {
         for (int l = 0; l < net::kMaxLocalPlayers; ++l)
             if (seats[static_cast<std::size_t>(l)] >= 0) items.push_back({LobbyAction::Team, l, seated > 1 ? "Team " + std::to_string(l + 1) : "Team", open});
     }
+#ifdef __EMSCRIPTEN__
+    // In a browser page: the invite link of the room, to send to friends.
+    if (!net::roomCode().empty()) items.push_back({LobbyAction::Invite, 0, "Invite", true});
+#endif
     items.push_back({LobbyAction::Players, 0, "Players: " + std::to_string(client_.localPlayers()), open});
     items.push_back({LobbyAction::Chat, 0, "Chat", true});
     items.push_back({LobbyAction::Leave, 0, "Leave", true});
@@ -359,6 +373,12 @@ void NetUi::lobbyAct(const LobbyItem& item, bool pad) {
             if (pad) osk_.open(false);  // a keyboard types into the chat line as it is
             break;
         case LobbyAction::Leave: leave(); break;
+        case LobbyAction::Invite:
+#ifdef __EMSCRIPTEN__
+            if (const std::string link = net::copyInviteLink(); !link.empty())
+                client_.note("Invite link copied, paste it to your friends: " + link, clock());
+#endif
+            break;
     }
 }
 
@@ -841,8 +861,12 @@ void NetUi::key(unsigned key, bool ctrl, bool pad) {
         }
         const int servers = mode_ == Mode::Join ? static_cast<int>(browser_.servers().size()) : 0;
         const int rows = mode_ == Mode::Join ? kJoinFields + servers + 1 : kHostRows;
-        if (key == SDLK_UP) row_ = (row_ + rows - 1) % rows, sound(20);
-        if (key == SDLK_DOWN) row_ = (row_ + 1) % rows, sound(20);
+        if (key == SDLK_UP || key == SDLK_DOWN) {
+            const int step = key == SDLK_UP ? rows - 1 : 1;
+            do row_ = (row_ + step) % rows;
+            while (!entryRowShown(mode_ == Mode::Join, row_));
+            sound(20);
+        }
         if ((key == SDLK_LEFT || key == SDLK_RIGHT) && mode_ == Mode::Host && row_ == kHostOnlineRow) {
             cfg_.netOnline = (cfg_.netOnline + (key == SDLK_LEFT ? 2 : 1)) % 3;
             sound(20);
@@ -1234,8 +1258,9 @@ void NetUi::drawEntry(Renderer& r, SpriteBank& bank, int frame) {
     r.quad(40, 40, 560, 380, 0.0f, 0.0f, 0.10f, 0.85f);
     label(r, bank, join ? "Join Network Game" : "Start Network Game", 55, 50, 1.0f, 0.95f, 0.3f);
     const bool blink = (frame / 20) % 2 == 0;
-    auto fieldRow = [&](int row, const std::string& name, const std::string* value, bool secret, const std::string& empty) {
-        const float y = 86.0f + 24.0f * static_cast<float>(row);
+    // `slot`: the line it is drawn on, when that is not its row.
+    auto fieldRow = [&](int row, const std::string& name, const std::string* value, bool secret, const std::string& empty, int slot = -1) {
+        const float y = 86.0f + 24.0f * static_cast<float>(slot >= 0 ? slot : row);
         const bool on = row == row_;
         std::string shown = secret ? std::string(value->size(), '*') : *value;
         if (editing_ == value) shown += blink ? "_" : " ";
@@ -1250,6 +1275,32 @@ void NetUi::drawEntry(Renderer& r, SpriteBank& bank, int frame) {
         label(r, bank, text, 80, y, on ? 1.0f : 0.85f, on ? 0.95f : 0.85f, on ? 0.3f : 0.85f);
         if (on) r.sprite(bank, "cursor1", frame / 8, -1, 62.0f, y + 15.0f);
     };
+#ifdef __EMSCRIPTEN__
+    // In a browser page: a game is a room code (see entryRowShown).
+    if (join) {
+        fieldRow(0, "Your name:", &cfg_.netName, false, "Player");
+        fieldRow(1, "Room code:", &cfg_.netAddress, false, "(the 5 letters the host sees)");
+        fieldRow(2, "Password:", &password_, true, "(none)");
+        item(3, "Join this room", 86.0f + 24.0f * 3.0f);
+        item(kJoinFields, "Back", 86.0f + 24.0f * 4.0f + 6.0f);
+        const std::vector<std::string> notes = {"Ask the host for the room code of the game,",
+                                                "or open the invite link the host sends you."};
+        for (std::size_t i = 0; i < notes.size(); ++i) label(r, bank, notes[i], 60, 300.0f + 22.0f * static_cast<float>(i), 0.75f, 0.75f, 0.75f);
+        label(r, bank, editing_ != nullptr ? "Type, then Enter" : "Up/Down: select   Enter: change / join   Esc: back", 60, 440, 0.4f, 1.0f, 1.0f);
+    } else {
+        fieldRow(0, "Your name:", &cfg_.netName, false, "Player");
+        fieldRow(1, "Game name:", &cfg_.netServerName, false, "");
+        fieldRow(3, "Password:", &password_, true, "(none)", 2);
+        item(kHostStartRow, "Create the room", 86.0f + 24.0f * 3.0f + 6.0f);
+        item(kHostStartRow + 1, "Back", 86.0f + 24.0f * 4.0f + 6.0f);
+        const std::vector<std::string> notes = {"The game runs in this page: keep it open while you play.",
+                                                "Then give your friends the room code (or the invite link):",
+                                                "they choose Join Network Game and type it."};
+        for (std::size_t i = 0; i < notes.size(); ++i) label(r, bank, notes[i], 60, 300.0f + 22.0f * static_cast<float>(i), 0.75f, 0.75f, 0.75f);
+        label(r, bank, editing_ != nullptr ? "Type, then Enter" : "Up/Down: select   Enter: change / create   Esc: back", 60, 440, 0.4f, 1.0f, 1.0f);
+    }
+    return;
+#endif
     if (join) {
         fieldRow(0, "Your name:", &cfg_.netName, false, "Player");
         fieldRow(1, "Address:", &cfg_.netAddress, false, "(host or host:port)");
@@ -1456,7 +1507,14 @@ void NetUi::drawLobby(Renderer& r, SpriteBank& bank, int frame, std::uint64_t no
         label(r, bank, wrap(r, bank, "verified server of " + verifiedOperator_, 284).front(), 24, 296, 0.3f, 0.95f, 0.4f);
     } else if (!certificateProblem_.empty()) {
         label(r, bank, wrap(r, bank, "certificate: " + certificateProblem_, 284).front(), 24, 296, 1.0f, 0.6f, 0.2f);
-    } else if (!client_.serverIdentity().empty()) {
+    }
+#ifdef __EMSCRIPTEN__
+    else if (const std::string code = net::roomCode(); !code.empty()) {
+        // In a browser page what others need is the room code.
+        label(r, bank, "Room code: " + code, 24, 296, 1.0f, 0.85f, 0.25f);
+    }
+#endif
+    else if (!client_.serverIdentity().empty()) {
         // On a line of its own: beside the note above the two ran into each other.
         label(r, bank, "server id " + client_.serverIdentity(), 24, 296, 0.6f, 0.6f, 0.6f);
     }
